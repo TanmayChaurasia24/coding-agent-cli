@@ -1,7 +1,7 @@
-import fs from "node:fs/promises"
+import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentTool } from "./types.js"
-import { Dirent } from "node:fs";
+import type { AgentTool } from "./types.js";
+import { resolveSafePath } from "./pathUtils.js";
 
 const IGNORED_DIRS = new Set([
     "node_modules",
@@ -22,48 +22,29 @@ const DEFAULT_MAX_DEPTH = 3;
 const MAX_ALLOWED_DEPTH = 5;
 const MAX_ENTRIES = 200;
 
-function resolveSafePath(workspaceRoot: string, targetPath: string): string {
-    const root = path.resolve(workspaceRoot);
-    const resolved = path.resolve(root, targetPath);
-
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-        throw new Error(`Acess denied "${targetPath}" is outside workspace`);
-    }
-
-    return resolved;
-}
-
 export const listFilesTools: AgentTool = {
-    schema: {
-        type: "function",
-        function: {
-            name: "list_files",
-            description:
-                "list files and directories inside the workspace" +
-                "skips build/dependency folders like node modules and .git etc..." +
-
-                "directories end with '/'.",
-
-            parameters: {
-                type: "object",
-                properties: {
-                    path: {
-                        type: "string",
-                        description: "relative directory path from workspace root (defaults to '.' for root)"
-                    },
-
-                    maxDepth: {
-                        type: "number",
-                        description: "how many folders levels deep to list (default: 3, max: 5)"
-                    }
-                },
+    name: "list_files",
+    description:
+        "list files and directories inside the workspace " +
+        "skips build/dependency folders like node modules and .git etc... " +
+        "directories end with '/'.",
+    parameters: {
+        type: "object",
+        properties: {
+            path: {
+                type: "string",
+                description: "relative directory path from workspace root (defaults to '.' for root)"
             },
-        }
+            maxDepth: {
+                type: "number",
+                description: "how many folders levels deep to list (default: 3, max: 5)"
+            }
+        },
     },
 
     async execute(args, ctx) {
         if (args.path !== undefined && typeof args.path !== "string") {
-            return "Error: 'path' must be a string";
+            return { content: "Error: 'path' must be a string", isError: true };
         }
 
         const targetPath = typeof args.path === "string" && args.path.trim() !== "" ? args.path.trim() : ".";
@@ -71,7 +52,7 @@ export const listFilesTools: AgentTool = {
         let maxDepth = DEFAULT_MAX_DEPTH;
         if (args.maxDepth !== undefined) {
             if (typeof args.maxDepth !== "number" || !Number.isFinite(args.maxDepth) || args.maxDepth < 1) {
-                return "Error: maxDepth must be a positive integer";
+                return { content: "Error: maxDepth must be a positive integer", isError: true };
             }
 
             maxDepth = Math.min(Math.floor(args.maxDepth), MAX_ALLOWED_DEPTH);
@@ -83,7 +64,7 @@ export const listFilesTools: AgentTool = {
 
             const stats = await fs.stat(fullTargetPath);
             if (!stats.isDirectory()) {
-                return `Error: "${targetPath}" is not a directory`;
+                return { content: `Error: "${targetPath}" is not a directory`, isError: true };
             }
 
             const results: string[] = [];
@@ -133,16 +114,19 @@ export const listFilesTools: AgentTool = {
             await walk(fullTargetPath, 1);
 
             if (results.length === 0) {
-                return `(empty directory: "${targetPath}")`;
+                return { content: `(empty directory: "${targetPath}")` };
             }
 
             const truncationNote = truncated
                 ? `\n... (truncated at ${MAX_ENTRIES} entries; pass a more specific 'path' or smaller 'maxDepth')`
                 : "";
 
-            return results.join("\n") + truncationNote;
+            return { content: results.join("\n") + truncationNote };
         } catch (error) {
-            return `Error listing "${targetPath}": ${error instanceof Error ? error.message : String(error)}`;
+            return {
+                content: `Error listing "${targetPath}": ${error instanceof Error ? error.message : String(error)}`,
+                isError: true,
+            };
         }
     }
 }
