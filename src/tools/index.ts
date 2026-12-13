@@ -1,9 +1,11 @@
 import type { Tool } from "ollama";
 import type { AgentTool } from "./types.js"
 import { readFileTool } from "./readFile.js";
+import { listFilesTools } from "./listFiles.js";
 
 const allTools: AgentTool[] = [
-    readFileTool
+    readFileTool,
+    listFilesTools
 ];
 
 export const toolsSchema: Tool[] = allTools.map((t) => t.schema);

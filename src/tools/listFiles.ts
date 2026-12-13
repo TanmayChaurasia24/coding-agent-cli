@@ -1,6 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path";
 import type { AgentTool } from "./types.js"
+import { Dirent } from "node:fs";
 
 const IGNORED_DIRS = new Set([
     "node_modules",
@@ -58,7 +59,7 @@ export const listFilesTools: AgentTool = {
                 },
             },
         }
-    }
+    },
 
     async execute(args, ctx) {
         if (args.path !== undefined && typeof args.path !== "string") {
@@ -87,8 +88,61 @@ export const listFilesTools: AgentTool = {
 
             const results: string[] = [];
             let truncated = false;
-        } catch (error) {
 
+            async function walk(currentDir: string, depth: number): Promise<void> {
+                if (truncated) return;
+
+                const dirents = await fs.readdir(currentDir, {
+                    withFileTypes: true
+                });
+
+                dirents.sort((a, b) => {
+                    if (a.isDirectory() !== b.isDirectory()) {
+                        return a.isDirectory() ? -1 : 1;
+                    }
+
+                    return a.name.localeCompare(b.name);
+                });
+
+
+                for (const entry of dirents) {
+                    if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) continue
+
+                    if (results.length >= MAX_ENTRIES) {
+                        truncated = true;
+                        break;
+                    }
+
+                    const entryFullPath = path.join(currentDir, entry.name);
+                    const relPath = path.relative(workspaceRoot, entryFullPath).split(path.sep).join("/");
+
+
+                    if (entry.isDirectory()) {
+                        results.push(`${relPath}/`);
+
+                        if (depth < maxDepth) {
+                            await walk(entryFullPath, depth + 1);
+                        }
+                    } else {
+                        results.push(relPath);
+                    }
+                }
+            }
+
+
+            await walk(fullTargetPath, 1);
+
+            if (results.length === 0) {
+                return `(empty directory: "${targetPath}")`;
+            }
+
+            const truncationNote = truncated
+                ? `\n... (truncated at ${MAX_ENTRIES} entries; pass a more specific 'path' or smaller 'maxDepth')`
+                : "";
+
+            return results.join("\n") + truncationNote;
+        } catch (error) {
+            return `Error listing "${targetPath}": ${error instanceof Error ? error.message : String(error)}`;
         }
     }
 }
