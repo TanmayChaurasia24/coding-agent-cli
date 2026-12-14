@@ -51,7 +51,7 @@ export type LLMStreamChunk =
     | { type: "done" }
 
 export interface GenerateRequest {
-    messags: readonly AgentMessage[];
+    messages: readonly AgentMessage[];
     tools: readonly ToolDefinition[];
 }
 
