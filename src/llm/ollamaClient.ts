@@ -1,3 +1,6 @@
+// its an adapter between our coding agent and ollama api server
+
+
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
